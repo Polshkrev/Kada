@@ -11,6 +11,8 @@ extern "C" {
 #define COMMAND_IMPLEMENTATION
 #include "command.h" // command_t, command_run_logged, command_run_async_logged
 
+#include "lib/c/attributes.h" // NODISCARD
+
 /**
  * @brief Representation of a programme.
  */
@@ -27,7 +29,7 @@ typedef struct
  * @returns A new programme.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init(void);
+NODISCARD programme_t programme_init(void);
 
 /**
  * @brief Construct a new programme of a given capacity.
@@ -35,7 +37,7 @@ programme_t programme_init(void);
  * @returns A new programme with a given capacity.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init_with_capacity(size_t capacity);
+NODISCARD programme_t programme_init_with_capacity(size_t capacity);
 
 /**
  * @brief Construct a new programme with a logger.
@@ -43,7 +45,7 @@ programme_t programme_init_with_capacity(size_t capacity);
  * @return A new programme with a given logger.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init_with_logger(logger_t *logger);
+NODISCARD programme_t programme_init_with_logger(logger_t *logger);
 
 /**
  * @brief Fully construct a new programme.
@@ -52,7 +54,7 @@ programme_t programme_init_with_logger(logger_t *logger);
  * @returns A new programme with a given capacity and logger.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init_full(size_t capacity, logger_t *logger);
+NODISCARD programme_t programme_init_full(size_t capacity, logger_t *logger);
 
 /**
  * @brief Set a given logger to the programme.
@@ -76,7 +78,7 @@ void programme_append(programme_t *programme, command_t *command);
  * @returns The command stored within the programme at the given index.
  * @exception If the given index is greater than or equal to the size of the programme, an `OutOfRangeError` is printed to standard error and the programme exits.
  */
-command_t *programme_at(programme_t *programme, size_t index);
+NODISCARD command_t *programme_at(programme_t *programme, size_t index);
 
 /**
  * @brief Run a programme synchronously.
@@ -90,7 +92,7 @@ bool programme_run(programme_t *programme);
  * @param programme Programme to run.
  * @returns An array of each of the processes returned from running the commands.
  */
-process_array_t programme_run_async(programme_t *programme);
+NODISCARD process_array_t programme_run_async(programme_t *programme);
 
 /**
  * @brief Resize the given programme by a factor of two.
@@ -137,7 +139,7 @@ extern "C" {
  * @returns A new programme.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init(void)
+NODISCARD programme_t programme_init(void)
 {
     return programme_init_with_capacity(PROGRAMME_INITIAL_CAPACITY);
 }
@@ -148,7 +150,7 @@ programme_t programme_init(void)
  * @returns A new programme with a given capacity.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init_with_capacity(size_t capacity)
+NODISCARD programme_t programme_init_with_capacity(size_t capacity)
 {
     return programme_init_full(capacity, logger_init(DEFAULT_LOGGER_NAME, LOG_DEBUG));
 }
@@ -159,7 +161,7 @@ programme_t programme_init_with_capacity(size_t capacity)
  * @return A new programme with a given logger.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init_with_logger(logger_t *logger)
+NODISCARD programme_t programme_init_with_logger(logger_t *logger)
 {
     return programme_init_full(PROGRAMME_INITIAL_CAPACITY, logger);
 }
@@ -171,7 +173,7 @@ programme_t programme_init_with_logger(logger_t *logger)
  * @returns A new programme with a given capacity and logger.
  * @exception If the programme can not be allocated, an `AllocationError` is printed to standard error and the programme exits.
  */
-programme_t programme_init_full(size_t capacity, logger_t *logger)
+NODISCARD programme_t programme_init_full(size_t capacity, logger_t *logger)
 {
     size_t clamped_capacity = capacity == 0 ? 1 : capacity;
     command_t *commands = (command_t *)malloc(sizeof(command_t) * clamped_capacity);
@@ -221,7 +223,7 @@ void programme_append(programme_t *programme, command_t *command)
  * @returns The command stored within the programme at the given index.
  * @exception If the given index is greater than or equal to the size of the programme, an `OutOfRangeError` is printed to standard error and the programme exits.
  */
-command_t *programme_at(programme_t *programme, size_t index)
+NODISCARD command_t *programme_at(programme_t *programme, size_t index)
 {
     if (index >= programme->size)
     {
@@ -251,7 +253,7 @@ bool programme_run(programme_t *programme)
  * @param programme Programme to run.
  * @returns An array of each of the processes returned from running the commands.
  */
-process_array_t programme_run_async(programme_t *programme)
+NODISCARD process_array_t programme_run_async(programme_t *programme)
 {
     process_array_t processes = process_array_init_with_capacity(programme->size);
     for (size_t i = 0; i < programme->size; ++i)
@@ -280,20 +282,28 @@ void programme_resize(programme_t *programme)
 void programme_resize_by(programme_t *programme, size_t scalar)
 {
     if (scalar < 2) return;
-    else if (programme->capacity > (SIZE_MAX / scalar))
+    else if (programme->capacity > __safe_command_size_divide(SIZE_MAX, scalar))
     {
-        logger_log(programme->logger, "OverflowError: The capacity has overflown its type.", LOG_CRITICAL);
+        fprintf(stderr, "OverflowError: The capacity has overflown its type.\n");
         programme_delete(programme);
-        exit(EXIT_FAILURE);
+        exit(1);
     }
-    programme->capacity *= scalar;
-    programme->commands = (command_t *)realloc(programme->commands, programme->capacity * sizeof(command_t));
-    if (NULL == programme->commands)
+    size_t capacity = programme->capacity * scalar;
+    if (capacity > __safe_command_size_divide(SIZE_MAX, sizeof(command_t)))
     {
-        logger_log(programme->logger, "AllocationError: Can not reallocate the process array.", LOG_CRITICAL);
+        fprintf(stderr, "OverflowError: The programme allocation size has overflown its type.\n");
         programme_delete(programme);
-        exit(EXIT_FAILURE);
+        exit(1);
     }
+    void *items = realloc(programme->commands, capacity * sizeof(command_t));
+    if (NULL == items)
+    {
+        fprintf(stderr, "AllocationError: Can not reallocate the programme.\n");
+        programme_delete(programme);
+        exit(1);
+    }
+    programme->commands = (command_t *)items;
+    programme->capacity = capacity;
 }
 
 /**
