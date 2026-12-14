@@ -235,7 +235,7 @@ void process_array_resize_by(process_array_t *processes, size_t scaler)
         exit(1);
     }
     processes->capacity = capacity;
-    processes->processes = items;
+    processes->processes = (process_t *)items;
 }
 
 /**
