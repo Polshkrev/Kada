@@ -10,6 +10,8 @@ extern "C" {
 #define PROCESS_IMPLEMENTATION
 #include "process.h" // process_t, process_wait
 
+#include "lib/c/attributes.h" // NODISCARD
+
 /**
  * @brief Representation of a process array.
  */
@@ -25,7 +27,7 @@ typedef struct
  * @returns A new process array of a fixed capacity.
  * @exception If the process array can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-process_array_t process_array_init(void);
+NODISCARD process_array_t process_array_init(void);
 
 /**
  * @brief Construct a new process array of a given capacity.
@@ -33,7 +35,7 @@ process_array_t process_array_init(void);
  * @returns A new process array of a given capacity.
  * @exception If the process array can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-process_array_t process_array_init_with_capacity(size_t capacity);
+NODISCARD process_array_t process_array_init_with_capacity(size_t capacity);
 
 /**
  * @brief Append a given process to a process array.
@@ -50,7 +52,7 @@ void process_array_append(process_array_t *processes, process_t process);
  * @returns A pointer to a process within the given process array at the given index.
  * @exception If the index is greater than or equal to the size of the process array, an `OutOfRangeError` is printed to standard error and the programme exits.
  */
-process_t *process_array_at(process_array_t *processes, size_t index);
+NODISCARD process_t *process_array_at(process_array_t *processes, size_t index);
 
 /**
  * @brief Wait for an array of processes.
@@ -105,7 +107,7 @@ extern "C" {
  * @returns A new process array of a fixed capacity.
  * @exception If the process array can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-process_array_t process_array_init(void)
+NODISCARD process_array_t process_array_init(void)
 {
     return process_array_init_with_capacity(PROCESS_ARRAY_INITIAL_CAPACITY);
 }
@@ -116,7 +118,7 @@ process_array_t process_array_init(void)
  * @returns A new process array of a given capacity.
  * @exception If the process array can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-process_array_t process_array_init_with_capacity(size_t capacity)
+NODISCARD process_array_t process_array_init_with_capacity(size_t capacity)
 {
     size_t clamped_capacity = capacity == 0 ? 1 : capacity;
     process_t *processes = (process_t *)malloc(sizeof(process_t) * clamped_capacity);
@@ -155,7 +157,7 @@ void process_array_append(process_array_t *processes, process_t process)
  * @returns A pointer to a process within the given process array at the given index.
  * @exception If the index is greater than or equal to the size of the process array, an `OutOfRangeError` is printed to standard error and the programme exits.
  */
-process_t *process_array_at(process_array_t *processes, size_t index)
+NODISCARD process_t *process_array_at(process_array_t *processes, size_t index)
 {
     if (index >= processes->size) return NULL;
     return &processes->processes[index];
@@ -187,6 +189,23 @@ void process_array_resize(process_array_t *processes)
 }
 
 /**
+ * @brief Safely divide a given dividend size by a given divisor size.
+ * @param dividend Dividend to which to divide.
+ * @param divisor Divisor from which to divide.
+ * @returns The quotient of the given sizes.
+ * @exception If the given divisor is zero, a `ZeroDivisionError` is printed to `stderr` and the programme exits.
+ */
+NODISCARD static size_t __safe_processes_size_divide(size_t dividend, size_t divisor)
+{
+    if (divisor == 0)
+    {
+        fprintf(stderr, "ZeroDivisionError: Can not divide by zero.\n");
+        exit(1);
+    }
+    return (dividend / divisor);
+}
+
+/**
  * @brief Resize a given process array by a given scaler value.
  * @param processes Process array to resize.
  * @param scaler Scaler value by which to resize the process array.
@@ -201,14 +220,22 @@ void process_array_resize_by(process_array_t *processes, size_t scaler)
         process_array_delete(processes);
         exit(1);
     }
-    processes->capacity *= scaler;
-    processes->processes = (process_t *)realloc(processes->processes, processes->capacity * sizeof(process_t));
+    size_t capacity = processes->capacity * scaler;
+    if (capacity > __safe_processes_size_divide(SIZE_MAX, sizeof(char)))
+    {
+        fprintf(stderr, "OverflowError: The processes allocation size has overflown its type.\n");
+        process_array_delete(processes);
+        exit(1);
+    }
+    void *items = realloc(processes->processes, capacity * sizeof(process_t));
     if (NULL == processes->processes)
     {
         fprintf(stderr, "AllocationError: Can not reallocate the process array.\n");
         process_array_delete(processes);
         exit(1);
     }
+    processes->capacity = capacity;
+    processes->processes = items;
 }
 
 /**
