@@ -166,6 +166,11 @@ extern "C" {
     #include <handleapi.h> // GetStdHandle, STD_OUTPUT_HANDLE, STD_INPUT_HANDLE, STD_ERROR_HANDLE, INVALID_HANDLE_VALUE
     #include <processthreadsapi.h> // STARTUPINFO, PROCESS_INFORMATION, CreateProcess
     #include <errhandlingapi.h> // GetLastError
+#else
+    #include <unistd.h> // fork, execvp, _exit
+    #include <sys/types.h> // pid_t
+    #include <sys/wait.h> // waitpid
+    #include <errno.h> // errno
 #endif // _WIN32
 
 #define BUFFER_IMPLEMENTATION
@@ -192,7 +197,7 @@ command_t command_init(void)
 command_t command_init_with_capacity(size_t capacity)
 {
     size_t clamped_capacity = capacity == 0 ? 1 : capacity;
-    char *commands = (char *)malloc(clamped_capacity * sizeof(char));
+    void *commands = malloc(clamped_capacity * sizeof(char));
     if (NULL == commands)
     {
         fprintf(stderr, "AllocationError: Can not allocate enough memory for the array of commands.\n");
@@ -200,9 +205,9 @@ command_t command_init_with_capacity(size_t capacity)
     }
     return (command_t)
     {
-        .capacity = clamped_capacity,
         .size = 0,
-        .items = commands
+        .capacity = clamped_capacity,
+        .items = (char *)commands
     };
 }
 
@@ -250,7 +255,6 @@ void command_appendf(command_t *command, const char *format, ...)
     va_copy(copy, arguments);
     int size = vsnprintf(NULL, 0, format, copy);
     va_end(copy);
-
     if (size < 0)
     {
         va_end(arguments);
@@ -261,19 +265,13 @@ void command_appendf(command_t *command, const char *format, ...)
     else if ((size_t)size > SIZE_MAX - command->size - 1)
     {
         va_end(arguments);
-
         fprintf(stderr, "OverflowError: Command size has overflowed its type.\n");
-
         command_delete(command);
         exit(EXIT_FAILURE);
     }
-
     command_reserve(command, command->size + (size_t)size + 1);
-
     vsnprintf(command->items + command->size, (size_t)size + 1, format, arguments);
-
     va_end(arguments);
-
     command->size += (size_t)size;
 }
 
@@ -365,16 +363,13 @@ void command_resize_by(command_t *command, size_t scalar)
 void command_reserve(command_t *command, size_t capacity)
 {
     if (capacity <= command->capacity) return;
-
-    if (capacity > SIZE_MAX / sizeof(*command->items))
+    else if (capacity > SIZE_MAX / sizeof(*command->items))
     {
         fprintf(stderr, "OverflowError: The command capacity has overflowed its type.\n");
         command_delete(command);
         exit(EXIT_FAILURE);
     }
-
-    char *items = realloc(command->items, capacity * sizeof(*command->items));
-
+    void *items = realloc(command->items, capacity * sizeof(*command->items));
     if (NULL == items)
     {
         fprintf(stderr, "AllocationError: Can not reserve %zu bytes for command.\n", capacity);
@@ -382,14 +377,13 @@ void command_reserve(command_t *command, size_t capacity)
         command_delete(command);
         exit(EXIT_FAILURE);
     }
-
-    command->items = items;
+    command->items = (char *)items;
     command->capacity = capacity;
 }
 
 #ifdef _WIN32
 #ifndef WIN32_COMMAND_ERROR_MESSAGE_SIZE
-#define WIN32_COMMAND_ERROR_MESSAGE_SIZE (4 * 1024)
+    #define WIN32_COMMAND_ERROR_MESSAGE_SIZE (4 * 1024)
 #endif // WIN32_COMMAND_ERROR_MESSAGE_SIZE
 
 /**
@@ -434,7 +428,6 @@ static HANDLE _check_handle(DWORD handle, command_t *command)
     }
     return result;
 }
-
 #endif // _WIN32
 
 /**
@@ -461,7 +454,33 @@ process_t command_run_async(command_t *command)
     else if (!process_close(process_info.hThread)) return INVALID_PROCESS;
     return process_info.hProcess;
 #else
-#error "NotImplementedError: The linux implementation of 'command_run_async' has not been implemented yet."
+    size_t argument_capacity = command->size / 2 + 2;
+    char *arguments[argument_capacity];
+    size_t argument_count = 0;
+    char *command_string = command->items;
+    while (*command_string != '\0')
+    {
+        while (isspace((unsigned char)*command_string)) ++command_string;
+        if (*command_string == '\0') break;
+        else if (argument_count >= argument_capacity - 1) return INVALID_PROCESS;
+        arguments[argument_count++] = command_string;
+        while (*command_string != '\0' && !isspace((unsigned char)*command_string)) ++command_string;
+        if (*command_string != '\0') *command_string++ = '\0';
+    }
+    arguments[argument_count] = NULL;
+    if (argument_count == 0) return INVALID_PROCESS;
+    pid_t cpid = fork();
+    if (cpid < 0)
+    {
+        fprintf(stderr, "ProcessError: Could not fork child process: %s\n", strerror(errno));
+        return INVALID_PROCESS;
+    }
+    if (cpid == 0)
+    {
+        execvp(arguments[0], arguments);
+        _exit(EXIT_FAILURE);
+    }
+    return (process_t)cpid;
 #endif // _WIN32
 }
 
