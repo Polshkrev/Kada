@@ -14,6 +14,8 @@ extern "C" {
 #define LOGGER_IMPLEMENTATION
 #include "lib/c/logger.h" // logger_t, logger_log
 
+#include "lib/c/attributes.h" // NODISCARD
+
 /**
  * @brief Representation of a system command.
  */
@@ -29,7 +31,7 @@ typedef struct
  * @returns A new command with a fixed capacity.
  * @exception If the command can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-command_t command_init(void);
+NODISCARD command_t command_init(void);
 
 /**
  * @brief Construct a new command of a given capacity.
@@ -37,7 +39,7 @@ command_t command_init(void);
  * @returns A new command with a given capacity.
  * @exception If the command can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-command_t command_init_with_capacity(size_t capacity);
+NODISCARD command_t command_init_with_capacity(size_t capacity);
 
 /**
  * @brief Append a null-terminated string to the command.
@@ -62,21 +64,21 @@ void command_appendf(command_t *command, const char *format, ...);
  * @returns A pointer to the character stored within the command at a given index.
  * @exception If the index is greater than or equal to the size of the command, an `IndexError` is printed to standard error and the programme exits.
  */
-char *command_at(command_t *command, size_t index);
+NODISCARD char *command_at(command_t *command, size_t index);
 
 /**
  * @brief Obtain a null-terminated representation of the command.
  * @param command Command to represent.
  * @returns A null-terminated representation of the command.
  */
-const char *command_data(command_t *command);
+NODISCARD const char *command_data(command_t *command);
 
 /**
  * @brief Obtain a non-null terminated representation of the command.
  * @param command Command to represent.
  * @returns A non-null terminated representation of the command.
  */
-char *command_items(const command_t *command);
+NODISCARD char *command_items(const command_t *command);
 
 /**
  * @brief Run a command asynchronously.
@@ -84,7 +86,7 @@ char *command_items(const command_t *command);
  * @returns A handle to the process of the command.
  * @returns If the command could not run, `INVALID_PROCESS` is returned.
  */
-process_t command_run_async(command_t *command);
+NODISCARD process_t command_run_async(command_t *command);
 
 /**
  * @brief Run a command asynchronously logged.
@@ -93,7 +95,7 @@ process_t command_run_async(command_t *command);
  * @returns A handle to the process of the command.
  * @returns If the command could not run, `INVALID_PROCESS` is returned.
  */
-process_t command_run_async_logged(command_t *command, const logger_t *logger);
+NODISCARD process_t command_run_async_logged(command_t *command, const logger_t *logger);
 
 /**
  * @brief Run a command synchronously.
@@ -183,7 +185,7 @@ extern "C" {
  * @returns A new command with a fixed capacity.
  * @exception If the command can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-command_t command_init(void)
+NODISCARD command_t command_init(void)
 {
     return command_init_with_capacity(COMMAND_INITIAL_CAPACITY);
 }
@@ -194,7 +196,7 @@ command_t command_init(void)
  * @returns A new command with a given capacity.
  * @exception If the command can not be allocated on the heap, an `AllocationError` is printed to standard error and the programme exits.
  */
-command_t command_init_with_capacity(size_t capacity)
+NODISCARD command_t command_init_with_capacity(size_t capacity)
 {
     size_t clamped_capacity = capacity == 0 ? 1 : capacity;
     void *commands = malloc(clamped_capacity * sizeof(char));
@@ -282,7 +284,7 @@ void command_appendf(command_t *command, const char *format, ...)
  * @returns A pointer to the character stored within the command at a given index.
  * @exception If the index is greater than or equal to the size of the command, an `IndexError` is printed to standard error and the programme exits.
  */
-char *command_at(command_t *command, size_t index)
+NODISCARD char *command_at(command_t *command, size_t index)
 {
     if (index >= command->size)
     {
@@ -298,7 +300,7 @@ char *command_at(command_t *command, size_t index)
  * @param command Command to represent.
  * @returns A null-terminated representation of the command.
  */
-const char *command_data(command_t *command)
+NODISCARD const char *command_data(command_t *command)
 {
     if (command->size >= command->capacity)
     {
@@ -313,7 +315,7 @@ const char *command_data(command_t *command)
  * @param command Command to represent.
  * @returns A non-null terminated representation of the command.
  */
-char *command_items(const command_t *command)
+NODISCARD char *command_items(const command_t *command)
 {
     return command->items;
 }
@@ -329,6 +331,23 @@ void command_resize(command_t *command)
 }
 
 /**
+ * @brief Safely divide a given dividend size by a given divisor size.
+ * @param dividend Dividend to which to divide.
+ * @param divisor Divisor from which to divide.
+ * @returns The quotient of the given sizes.
+ * @exception If the given divisor is zero, a `ZeroDivisionError` is printed to `stderr` and the programme exits.
+ */
+NODISCARD static size_t __safe_command_size_divide(size_t dividend, size_t divisor)
+{
+    if (divisor == 0)
+    {
+        fprintf(stderr, "ZeroDivisionError: Can not divide by zero.\n");
+        exit(1);
+    }
+    return (dividend / divisor);
+}
+
+/**
  * @brief Resize the command by a given scalar value.
  * @param command Command to resize.
  * @param scalar Scalar value by which to resize the command.
@@ -337,20 +356,28 @@ void command_resize(command_t *command)
 void command_resize_by(command_t *command, size_t scalar)
 {
     if (scalar < 2) return;
-    else if (command->capacity > (SIZE_MAX / scalar))
+    else if (command->capacity > __safe_command_size_divide(SIZE_MAX, scalar))
     {
         fprintf(stderr, "OverflowError: The capacity has overflown its type.\n");
         command_delete(command);
-        exit(EXIT_FAILURE);
+        exit(1);
     }
-    command->capacity *= scalar;
-    command->items = (char *)realloc(command->items, command->capacity * sizeof(char));
-    if (NULL == command->items)
+    size_t capacity = command->capacity * scalar;
+    if (capacity > __safe_command_size_divide(SIZE_MAX, sizeof(char)))
     {
-        fprintf(stderr, "AllocationError: Can not reallocate the process array.\n");
+        fprintf(stderr, "OverflowError: The command allocation size has overflown its type.\n");
         command_delete(command);
-        exit(EXIT_FAILURE);
+        exit(1);
     }
+    void *items = realloc(command->items, capacity * sizeof(char));
+    if (NULL == items)
+    {
+        fprintf(stderr, "AllocationError: Can not reallocate the command.\n");
+        command_delete(command);
+        exit(1);
+    }
+    command->items = (char *)items;
+    command->capacity = capacity;
 }
 
 /**
@@ -391,7 +418,7 @@ void command_reserve(command_t *command, size_t capacity)
  * @param error Error code to format.
  * @returns The given error code formatted as a string.
  */
-static char *__command_error_message_windows(DWORD error)
+NODISCARD static char *__command_error_message_windows(DWORD error)
 {
     static _Thread_local char win32_error_message[WIN32_COMMAND_ERROR_MESSAGE_SIZE] = {0};
     DWORD error_message_size = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, error, LANG_USER_DEFAULT, win32_error_message, WIN32_COMMAND_ERROR_MESSAGE_SIZE, NULL);
@@ -436,7 +463,7 @@ static HANDLE _check_handle(DWORD handle, command_t *command)
  * @returns A handle to the process of the command.
  * @returns If the command could not run, `INVALID_PROCESS` is returned.
  */
-process_t command_run_async(command_t *command)
+NODISCARD process_t command_run_async(command_t *command)
 {
     if (command->size == 0) return INVALID_PROCESS;
 #ifdef _WIN32
@@ -491,7 +518,7 @@ process_t command_run_async(command_t *command)
  * @returns A handle to the process of the command.
  * @returns If the command could not run, `INVALID_PROCESS` is returned.
  */
-process_t command_run_async_logged(command_t *command, const logger_t *logger)
+NODISCARD process_t command_run_async_logged(command_t *command, const logger_t *logger)
 {
     size_t checkpoint = buffer_save();
     logger_log(logger, buffer_sprintf("Running command: %s.", command_data(command)), LOG_INFO);
