@@ -9,6 +9,8 @@ extern "C" {
 #include <stdio.h> // fprintf, FILE
 #include <stdlib.h> // NULL, EXIT_SUCCESS
 
+#include "lib/c/attributes.h" // NODISCARD
+
 #ifdef _WIN32
 #include <windef.h> // HANDLE, DWORD
 /**
@@ -51,14 +53,14 @@ typedef pid_t process_identifier_t;
  * @brief Obtain the current process.
  * @returns A `process_t` representing the current process.
  */
-process_t current_process(void);
+NODISCARD process_t current_process(void);
 
 /**
  * @brief Obtain the identifier for a given process.
  * @param process Process to identify.
  * @returns The process identifier of the given process.
  */
-process_identifier_t process_identifier(process_t process);
+NODISCARD process_identifier_t process_identifier(process_t process);
 
 /**
  * @brief Wait for a given process to terminate.
@@ -72,7 +74,7 @@ bool process_wait(process_t process);
  * @param process Process to evaluate.
  * @returns True if the given process is determined to be invalid, else false.
  */
-bool process_invalid(process_t process);
+NODISCARD bool process_invalid(process_t process);
 
 /**
  * @brief Print a given process into a given stream.
@@ -114,7 +116,7 @@ extern "C" {
  * @brief Obtain the current process.
  * @returns A `process_t` representing the current process.
  */
-process_t current_process(void)
+NODISCARD process_t current_process(void)
 {
 #ifdef _WIN32
     return GetCurrentProcess();
@@ -128,7 +130,7 @@ process_t current_process(void)
  * @param process Process to identify.
  * @returns The process identifier of the given process.
  */
-process_identifier_t process_identifier(process_t process)
+NODISCARD process_identifier_t process_identifier(process_t process)
 {
     if (process_invalid(process)) return INVALID_PROCESS_IDENTIFIER;
 #ifdef _WIN32
@@ -191,7 +193,7 @@ bool process_wait(process_t process)
  * @param process Process to evaluate.
  * @returns True if the given process is determined to be invalid, else false.
  */
-bool process_invalid(process_t process)
+NODISCARD bool process_invalid(process_t process)
 {
     return process == INVALID_PROCESS;
 }
