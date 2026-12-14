@@ -1,4 +1,8 @@
 # Changelog
+## v0.5.0 - 2026-12-14
+`Added`
+- Updated the `lib` dependency.
+- Added the `pipeline_t` type.
 ## v0.4.0 - 2026-09-14
 `Added`
 - Updated `lib` dependency.

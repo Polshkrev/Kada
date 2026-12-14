@@ -4,7 +4,7 @@ author = {name = "Polshkrev"}
 description = "A build system in c/c++."
 
 [project.version]
-minor = 4
+minor = 5
 
 [license]
 type = "MIT"
